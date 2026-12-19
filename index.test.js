@@ -9,9 +9,9 @@ const connections = ["primary", "backup", "reserve"].map((label) => ({
   label,
 }))
 
-function fixture(saved = connections) {
+function fixture(saved = connections, activeIndex = 0) {
   const activations = []
-  let active = connections[0]
+  let active = saved[activeIndex]
   return {
     activations,
     auth: {
@@ -54,8 +54,8 @@ async function load(auth, options = { accounts: ["primary", "backup", "reserve"]
       await onGoalChanged({ data: { sessionID, goal } })
     },
     resolve: (sessionID) => hooks.get("experimental.model.resolve")({ sessionID, kind: "primary" }),
-    async retry(sessionID, type = "provider.chatgpt-limit") {
-      const event = { sessionID, error: { type, message: "Quota exhausted" }, decision: { retry: true, delay: 5000 } }
+    async retry(sessionID, type = "provider.chatgpt-limit", retryAfterMs) {
+      const event = { sessionID, error: { type, message: "Quota exhausted", retryAfterMs }, decision: { retry: true, delay: 5000 } }
       await hooks.get("retry")(event)
       return event.decision
     },
@@ -111,6 +111,25 @@ test("auto detection skips API keys and unavailable accounts and does not retry 
   await session.resolve("auto")
   assert.deepEqual(await session.retry("auto"), { retry: false })
   assert.deepEqual(activations, ["cred_backup"])
+})
+
+test("auto detection walks the list from the active account and wraps to a recovered account", async (t) => {
+  const saved = connections.map((account, index) => ({ ...account, id: `cycle_${index + 1}` }))
+  const { auth, activations } = fixture(saved, 1)
+  const session = await load(auth, {})
+  let now = 1000
+  t.mock.method(Date, "now", () => now)
+
+  await session.resolve("cycle")
+  assert.equal((await session.retry("cycle", "provider.chatgpt-limit", 50)).retry, true)
+  await session.resolve("cycle")
+  assert.equal((await session.retry("cycle")).retry, true)
+  now += 51
+  await session.resolve("cycle")
+  assert.equal((await session.retry("cycle")).retry, true)
+  await session.resolve("cycle")
+  assert.deepEqual(await session.retry("cycle"), { retry: false })
+  assert.deepEqual(activations, ["cycle_3", "cycle_1", "cycle_2"])
 })
 
 test("resumes the same goal once if the quota failure still pauses it after fallback", async () => {

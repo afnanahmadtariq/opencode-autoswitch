@@ -89,10 +89,14 @@ const plugin = {
           for (const [id, until] of exhaustedUntil) {
             if (until <= now) exhaustedUntil.delete(id)
           }
-          const eligible = saved
-            .filter((account) => account.method === "oauth" && account.status?.status !== "needs_auth" &&
-              !exhaustedUntil.has(account.id))
+          const detected = saved
+            .filter((account) => account.method === "oauth")
             .sort((a, b) => a.id.localeCompare(b.id))
+          const failedIndex = detected.findIndex((account) => account.id === failedAccount)
+          const cycle = [...detected.slice(failedIndex + 1), ...detected.slice(0, failedIndex + 1)]
+          const eligible = cycle.filter((account) => account.status?.status !== "needs_auth" &&
+            !exhaustedUntil.has(account.id))
+          // Reuse the backup if another session already handled this failure.
           next = eligible.find((account) => account.id === active.id) ?? eligible[0]
         }
 
