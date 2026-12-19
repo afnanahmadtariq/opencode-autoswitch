@@ -34,4 +34,4 @@ Use the Node.js version in `.nvmrc` and the npm version in `package.json`. Run `
 
 ## Release
 
-Run `npm version patch --no-git-tag-version` (or use `minor` or `major`), then commit `package.json` and `package-lock.json` together. When the version reaches `main`, the workflow runs the checks, creates the matching `v` tag and GitHub release, and attaches the npm tarball. Already released versions are skipped. No npm registry credentials are needed.
+Run `npm run version:bump -- patch` (or use `minor` or `major`). This updates `package.json` and `package-lock.json` without creating a local tag. Commit both files together. When the version reaches `main`, the workflow runs the checks, creates the matching `v` tag and GitHub release, and attaches the npm tarball. Already released versions are skipped. No npm registry credentials are needed.

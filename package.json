@@ -13,7 +13,8 @@
   "files": ["index.js"],
   "scripts": {
     "check": "tsc --allowJs --checkJs --noEmit --strict --skipLibCheck --module nodenext --target es2022 index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "version:bump": "npm --no-git-tag-version version"
   },
   "devDependencies": {
     "@opencode/plugin": "2.6.4",
