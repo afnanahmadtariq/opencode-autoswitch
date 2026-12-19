@@ -4,34 +4,43 @@ An OpenCode V2 plugin that switches between saved ChatGPT accounts in order when
 
 ## Install in OpenCode
 
-1. In OpenCode, use `/connect` → **OpenAI** → **Sign in with ChatGPT** to save each account. Give each one a unique label, such as `primary` and `backup`. Activate the account you want to start with.
+1. In OpenCode, use `/connect` → **OpenAI** → **Sign in with ChatGPT** to save at least two accounts. Activate the account you want to start with.
 2. Add this entry to the `plugins` array in your OpenCode config (`%USERPROFILE%\.config\opencode\opencode.jsonc` on Windows for all projects, or `opencode.jsonc` in a specific project). Keep any existing entries.
 
    ```jsonc
    {
      "$schema": "https://opencode.ai/config.json",
      "plugins": [
-       {
-         "package": "github:afnanahmadtariq/opencode-autoswitch#v0.1.0",
-         "options": {
-           "accounts": ["primary", "backup"],
-         },
-       },
+        "github:afnanahmadtariq/opencode-autoswitch#semver:*",
      ],
    }
    ```
 
-   Use a version from [GitHub Releases](https://github.com/afnanahmadtariq/opencode-autoswitch/releases). OpenCode installs the plugin from the tag. List your saved account labels in priority order, or use their credential IDs from `opencode auth list`.
+   This selects the latest stable tag. To pin a version, replace `#semver:*` with a tag from [GitHub Releases](https://github.com/afnanahmadtariq/opencode-autoswitch/releases).
 3. If needed, run `/reload` to load the plugin. This plugin uses the OpenCode V2 retry and model-resolution hooks, available in V2.5.1 and V2.6.4.
 
-The plugin starts from whichever listed account is active. It stops at the last account and does not switch back when a quota resets; you can reactivate `primary` in `/connect`. A switch changes the active OpenAI account for all sessions on the same OpenCode server. The plugin handles the `provider.chatgpt-limit` error in the session retry hook. Ordinary rate limits, workspace-admin caps, and failures outside that hook are unaffected.
+### How fallback works
+
+- By default, the plugin detects saved OpenAI OAuth accounts and skips accounts that need sign-in. When OpenCode reports a ChatGPT quota limit, it temporarily excludes the exhausted account for the provider's reported retry delay, or one hour if none is reported. It only switches on a quota failure.
+- To use a fixed order, replace the string in `plugins` with an object containing the same `package` and `"options": { "accounts": ["primary", "backup"] }`. Use labels or credential IDs from `opencode auth list`. Fixed order starts at the active account and stops at the end without wrapping.
+- A switch applies across the same OpenCode server. OpenCode retries the failed step in the same session. An active `/goal` keeps running if the retry succeeds. If OpenCode instead pauses that goal because of the same step failure after a successful account switch, the plugin resumes it once. It leaves manually paused goals, ordinary rate limits, workspace-admin caps, and requests outside the session retry hook alone.
 
 ## Development
 
-To load a local checkout, use its directory as `package`, for example `file:///C:/Users/afnan/Documents/GitHub/opencode-autoswitch`.
+To load a local checkout next to your OpenCode config, use `"package": "./opencode-autoswitch"`.
 
 Use the Node.js version in `.nvmrc` and the npm version in `package.json`. Run `npm ci`, `npm run check`, and `npm test`.
+
+## Contributing
+
+Create a branch from `main`, make focused changes, and run `npm run check` and `npm test` before opening a pull request. For bug reports, include your OpenCode version and whether you used automatic detection or a fixed order. Remove account IDs and tokens from any logs you share.
 
 ## Release
 
 Run `npm run version:bump -- patch` (or use `minor` or `major`). This updates `package.json` and `package-lock.json` without creating a local tag. Commit both files together. When the version reaches `main`, the workflow runs the checks, creates the matching `v` tag and GitHub release, and attaches the npm tarball. Already released versions are skipped. No npm registry credentials are needed.
+
+Use `npm run version:bump -- prepatch --preid=rc` to start a release candidate and `npm run version:bump -- prerelease --preid=rc` for the next one. Prereleases never receive GitHub's **Latest** badge; it goes to the highest stable release.
+
+## License
+
+[GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
