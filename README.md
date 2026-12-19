@@ -21,7 +21,8 @@ An OpenCode V2 plugin that switches between saved ChatGPT accounts in order when
 
 ### How fallback works
 
-- By default, the plugin detects saved OpenAI OAuth accounts and skips accounts that need sign-in. When OpenCode reports a ChatGPT quota limit, it temporarily excludes the exhausted account for the provider's reported retry delay, or one hour if none is reported. It only switches on a quota failure.
+- By default, the plugin detects saved OpenAI OAuth accounts and tries them in sequence, starting from the active account. It skips accounts that need sign-in or are still cooling down. It can wrap to an earlier account once that account's cooldown ends. Cooldown uses the provider's reported retry delay, or one hour if none is reported.
+- Switching and retrying happen within the same chat without `/reload`. If every account is unavailable, the plugin stops rather than waiting or checking repeatedly. Once an account is available, retry in the chat. OpenCode's built-in retry limit still applies.
 - To use a fixed order, replace the string in `plugins` with an object containing the same `package` and `"options": { "accounts": ["primary", "backup"] }`. Use labels or credential IDs from `opencode auth list`. Fixed order starts at the active account and stops at the end without wrapping.
 - A switch applies across the same OpenCode server. OpenCode retries the failed step in the same session. An active `/goal` keeps running if the retry succeeds. If OpenCode instead pauses that goal because of the same step failure after a successful account switch, the plugin resumes it once. It leaves manually paused goals, ordinary rate limits, workspace-admin caps, and requests outside the session retry hook alone.
 
