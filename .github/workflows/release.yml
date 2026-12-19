@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect unreleased version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(jq -er '.version' package.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is already released."
+            exit 0
+          fi
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Tag $tag already exists without a release." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: steps.version.outputs.tag != ''
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Test and pack plugin
+        if: steps.version.outputs.tag != ''
+        run: |
+          npm_version="$(node -p "require('./package.json').packageManager.split('@')[1]")"
+          if [[ "$(npm --version)" != "$npm_version" ]]; then
+            (cd "$RUNNER_TEMP" && npm install --global "npm@$npm_version")
+          fi
+          npm ci --ignore-scripts
+          npm run check
+          npm test
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Publish GitHub release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP/opencode-autoswitch-${TAG#v}.tgz" \
+            --target "$GITHUB_SHA" \
+            --title "OpenCode Autoswitch $TAG" \
+            --generate-notes
