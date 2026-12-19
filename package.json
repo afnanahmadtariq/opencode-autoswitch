@@ -2,6 +2,7 @@
   "name": "opencode-autoswitch",
   "version": "0.1.1",
   "description": "Switch saved ChatGPT accounts on quota exhaustion in OpenCode V2",
+  "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
   "packageManager": "npm@12.2.3",
@@ -11,7 +12,8 @@
   },
   "exports": "./index.js",
   "files": [
-    "index.js"
+    "index.js",
+    "goal.js"
   ],
   "scripts": {
     "check": "tsc --allowJs --checkJs --noEmit --strict --skipLibCheck --module nodenext --target es2022 index.js",

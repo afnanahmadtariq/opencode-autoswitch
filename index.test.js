@@ -9,37 +9,53 @@ const connections = ["primary", "backup", "reserve"].map((label) => ({
   label,
 }))
 
-function fixture() {
+function fixture(saved = connections) {
   const activations = []
   let active = connections[0]
   return {
     activations,
     auth: {
       integration: {
-        get: async () => ({ data: { connections } }),
+        get: async () => ({ data: { connections: saved } }),
         connection: { active: async () => active },
       },
       credential: {
         activate: async ({ credentialID }) => {
           activations.push(credentialID)
-          active = connections.find((account) => account.id === credentialID)
+          active = saved.find((account) => account.id === credentialID)
         },
       },
     },
   }
 }
 
-async function load(auth, accounts = ["primary", "backup", "reserve"]) {
+async function load(auth, options = { accounts: ["primary", "backup", "reserve"] }) {
   const hooks = new Map()
+  const commands = []
+  let goal = null
+  let onGoalChanged
   await plugin.setup({
     ...auth,
-    options: { accounts },
-    session: { hook: async (name, callback) => hooks.set(name, callback) },
+    options,
+    rpc: () => ({
+      get: async () => goal,
+      events: { on: (_name, callback) => { onGoalChanged = callback } },
+    }),
+    session: {
+      hook: async (name, callback) => hooks.set(name, callback),
+      wait: async () => {},
+      command: async (command) => commands.push(command),
+    },
   })
   return {
+    commands,
+    async updateGoal(sessionID, next) {
+      goal = next
+      await onGoalChanged({ data: { sessionID, goal } })
+    },
     resolve: (sessionID) => hooks.get("experimental.model.resolve")({ sessionID, kind: "primary" }),
     async retry(sessionID, type = "provider.chatgpt-limit") {
-      const event = { sessionID, error: { type }, decision: { retry: true, delay: 5000 } }
+      const event = { sessionID, error: { type, message: "Quota exhausted" }, decision: { retry: true, delay: 5000 } }
       await hooks.get("retry")(event)
       return event.decision
     },
@@ -76,9 +92,47 @@ test("normal rate limiting keeps OpenCode's original retry decision", async () =
 
 test("a missing backup cannot activate a different credential", async () => {
   const { auth, activations } = fixture()
-  const session = await load(auth, ["primary", "missing"])
+  const session = await load(auth, { accounts: ["primary", "missing"] })
   await session.resolve("first")
 
   assert.deepEqual(await session.retry("first"), { retry: false })
   assert.deepEqual(activations, [])
+})
+
+test("auto detection skips API keys and unavailable accounts and does not retry an exhausted account", async () => {
+  const { auth, activations } = fixture([
+    ...connections.slice(0, 2),
+    { ...connections[2], status: { status: "needs_auth" } },
+    { type: "credential", method: "key", id: "cred_key" },
+  ])
+  const session = await load(auth, {})
+  await session.resolve("auto")
+  assert.equal((await session.retry("auto")).retry, true)
+  await session.resolve("auto")
+  assert.deepEqual(await session.retry("auto"), { retry: false })
+  assert.deepEqual(activations, ["cred_backup"])
+})
+
+test("resumes the same goal once if the quota failure still pauses it after fallback", async () => {
+  const { auth } = fixture()
+  const session = await load(auth)
+  const active = { id: "goal", status: "active", updatedAt: 1 }
+  await session.updateGoal("first", active)
+  await session.resolve("first")
+  await session.retry("first")
+  const paused = { ...active, status: "paused", reason: "The session failed: Quota exhausted", updatedAt: 2 }
+  await session.updateGoal("first", paused)
+  await session.updateGoal("first", paused)
+  assert.deepEqual(session.commands, [{ sessionID: "first", name: "goal", text: "resume" }])
+})
+
+test("does not resume a manually paused goal", async () => {
+  const { auth } = fixture()
+  const session = await load(auth)
+  const active = { id: "goal", status: "active", updatedAt: 1 }
+  await session.updateGoal("first", active)
+  await session.resolve("first")
+  await session.retry("first")
+  await session.updateGoal("first", { ...active, status: "paused", reason: "Paused by the user", updatedAt: 2 })
+  assert.deepEqual(session.commands, [])
 })
